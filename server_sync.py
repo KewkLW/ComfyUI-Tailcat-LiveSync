@@ -3,13 +3,19 @@ Backend HTTP/WS routes + Tailcat WireGuard tunnel manager + SVG QR generator
 for ComfyUI-Tailcat-LiveSync.
 """
 import atexit
+import io
 import json
 import os
+import platform
 import shutil
 import socket
+import stat
 import subprocess
+import tarfile
 import threading
 import time
+import urllib.request
+import zipfile
 from aiohttp import web
 
 try:
@@ -47,32 +53,113 @@ def _detect_ips():
     return lan_ip, ts_ip
 
 
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+PLUGIN_BIN_DIR = os.path.join(PLUGIN_DIR, "bin")
+
+
 def _find_tailcat_bin():
-    for c in [os.path.expanduser("~/.local/bin/tailcat"), shutil.which("tailcat")]:
-        if c and os.path.exists(c):
+    exe = "tailcat.exe" if platform.system().lower() == "windows" else "tailcat"
+    candidates = [
+        os.path.join(PLUGIN_BIN_DIR, exe),
+        os.path.expanduser(f"~/.local/bin/{exe}"),
+        shutil.which("tailcat") or "",
+    ]
+    for c in candidates:
+        if c and os.path.isfile(c):
             return c
     return ""
 
 
+def ensure_tailcat_binary() -> str:
+    """
+    Locate `tailcat`, or auto-download the official release binary from
+    github.com/tailscale/tailcat into `<plugin>/bin/` so the addon works out of the box.
+    """
+    existing = _find_tailcat_bin()
+    if existing:
+        return existing
+
+    sys_name = platform.system().lower()
+    mach = platform.machine().lower()
+    arch_map = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "armv7l": "armv7"}
+    arch = arch_map.get(mach, "")
+    if not arch:
+        return ""
+
+    os.makedirs(PLUGIN_BIN_DIR, exist_ok=True)
+    exe = "tailcat.exe" if sys_name == "windows" else "tailcat"
+    target_path = os.path.join(PLUGIN_BIN_DIR, exe)
+
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/tailscale/tailcat/releases/latest",
+            headers={"User-Agent": "ComfyUI-Tailcat-LiveSync"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            rel = json.loads(r.read().decode("utf-8"))
+        assets = rel.get("assets", [])
+
+        want_ext = ".zip" if sys_name == "windows" else ".tar.gz"
+        want_key = f"_{sys_name}_{arch}{want_ext}"
+        dl_url = ""
+        for a in assets:
+            if a.get("name", "").endswith(want_key):
+                dl_url = a["browser_download_url"]
+                break
+
+        if dl_url:
+            print(f"[Tailcat-LiveSync] Auto-downloading official tailcat binary: {dl_url}", flush=True)
+            arc_req = urllib.request.Request(dl_url, headers={"User-Agent": "ComfyUI-Tailcat-LiveSync"})
+            with urllib.request.urlopen(arc_req, timeout=30) as r:
+                raw = r.read()
+            if want_ext == ".zip":
+                with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                    for name in zf.namelist():
+                        if os.path.basename(name).lower() == exe:
+                            with open(target_path, "wb") as out_f:
+                                out_f.write(zf.read(name))
+                            break
+            else:
+                with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+                    for member in tf.getmembers():
+                        if os.path.basename(member.name) == exe and member.isfile():
+                            with open(target_path, "wb") as out_f:
+                                out_f.write(tf.extractfile(member).read())
+                            break
+            if os.path.isfile(target_path):
+                if sys_name != "windows":
+                    os.chmod(target_path, os.stat(target_path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                return target_path
+    except Exception as e:
+        print(f"[Tailcat-LiveSync] Auto-download skipped/failed: {e}", flush=True)
+
+    return ""
+
+
 def _generate_qr_svg(text: str) -> str:
-    """Generate crisp inline SVG QR code via qrencode (2ms, zero Python deps)."""
+    """Generate crisp inline SVG QR code (pure-Python `segno` first, `qrencode` fallback)."""
+    try:
+        import segno
+        buf = io.BytesIO()
+        segno.make(text).save(buf, kind="svg", xmldecl=False, border=2, scale=4)
+        return buf.getvalue().decode("utf-8")
+    except Exception:
+        pass
     qr_bin = shutil.which("qrencode")
     if qr_bin:
         try:
-            svg = subprocess.check_output(
+            return subprocess.check_output(
                 [qr_bin, "-t", "SVG", "-m", "2", "--inline", text],
                 text=True,
                 timeout=3,
             )
-            return svg
         except Exception:
             pass
-    # Clean fallback SVG if qrencode is not installed
     safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 60">'
         f'<rect width="220" height="60" rx="6" fill="#181b26"/>'
-        f'<text x="10" y="24" fill="#d6dcf0" font-family="monospace" font-size="10">Install qrencode for QR</text>'
+        f'<text x="10" y="24" fill="#d6dcf0" font-family="monospace" font-size="10">Install segno for QR</text>'
         f'<text x="10" y="42" fill="#88c0ff" font-family="monospace" font-size="9">{safe[:34]}</text>'
         f'</svg>'
     )
@@ -111,9 +198,9 @@ class TailcatTunnelManager:
         with self._lock:
             if self._proc is not None and self._proc.poll() is None and self._addr:
                 return self.status()
-            tc_bin = _find_tailcat_bin()
+            tc_bin = ensure_tailcat_binary()
             if not tc_bin:
-                self._error = "tailcat binary not found in ~/.local/bin/tailcat or PATH"
+                self._error = "Could not locate or auto-download tailcat binary for this platform"
                 return self.status()
 
             self._error = ""

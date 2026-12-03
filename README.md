@@ -28,25 +28,25 @@ Switch to **`Tailcat (E2E)`** and click **`Start Tunnel`** to mint an ephemeral 
 
 ---
 
-## Installation
+## Installation (Zero Manual Setup!)
 
-1. **Clone into ComfyUI's `custom_nodes` directory:**
-   ```bash
-   cd /path/to/ComfyUI/custom_nodes
-   git clone https://github.com/KewkLW/ComfyUI-Tailcat-LiveSync.git
-   ```
-2. **Optional (Recommended) CLI tools:**
-   - **QR Code generator (`qrencode`):**
-     - Arch / Omarchy: `sudo pacman -S qrencode`
-     - Ubuntu / Debian: `sudo apt install qrencode`
-     - macOS: `brew install qrencode`
-   - **Zero-account WireGuard tunnel (`tailcat`):**
-     Install [`tailscale/tailcat`](https://github.com/tailscale/tailcat) into `~/.local/bin/tailcat` or anywhere on `PATH`.
-3. **Start ComfyUI listening on LAN (`--listen 0.0.0.0`):**
-   ```bash
-   python main.py --listen 0.0.0.0 --port 8188
-   ```
-   *(Optional env flag: set `COMFY_LIVE_SYNC=0` to start with Live Sync OFF by default; defaults to `1`.)*
+Install via **ComfyUI Manager** or clone directly into `ComfyUI/custom_nodes`:
+
+```bash
+cd /path/to/ComfyUI/custom_nodes
+git clone https://github.com/KewkLW/ComfyUI-Tailcat-LiveSync.git
+pip install -r ComfyUI-Tailcat-LiveSync/requirements.txt
+```
+
+Everything works **out of the box**:
+- **QR Codes:** Pure-Python `segno` (from `requirements.txt`, zero system packages needed on Windows, macOS, or Linux).
+- **`tailcat` WireGuard Binary:** Automatically downloaded for your OS/arch (`linux_amd64`, `linux_arm64`, `windows_amd64`, `windows_arm64`) by `install.py` — or lazily on your first click of **`Start Tunnel`** — directly into `./bin/`. No Tailscale account, no Go compiler, no manual setup.
+
+Start ComfyUI listening on LAN (`--listen 0.0.0.0`):
+```bash
+python main.py --listen 0.0.0.0 --port 8188
+```
+*(Optional env flag: set `COMFY_LIVE_SYNC=0` to start with Live Sync OFF by default; defaults to `1`.)*
 
 ---
 
