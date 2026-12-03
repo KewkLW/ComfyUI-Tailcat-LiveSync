@@ -1,6 +1,9 @@
 # ComfyUI-Tailcat-LiveSync
 
-Zero-account, real-time **Live Canvas Sync**, **QR Code Phone Sharing**, and **End-to-End WireGuard (`tailcat`) Remote Tunneling** for ComfyUI — built for both **multi-device human workflows** and **AI coding agents** driving ComfyUI from anywhere.
+Real-time **Live Canvas Sync**, **QR Code Phone Sharing**, and **Secure End-to-End WireGuard (`tailcat`) Remote Access** for ComfyUI — built for both **multi-device human workflows** and **AI coding agents** driving ComfyUI from anywhere.
+
+> **Why Tailcat? (Security First)**
+> Never expose ComfyUI's port `8188` directly to the public internet — ComfyUI has no built-in authentication. **`tailcat`** is included specifically to give you a **secure, end-to-end WireGuard-encrypted connection** across NATs and firewalls with **zero port forwarding, zero exposed home IP, zero third-party accounts, and ephemeral one-time keys** that expire the moment you click **Stop** or close ComfyUI.
 
 ---
 
